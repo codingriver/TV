@@ -1,0 +1,67 @@
+name: Build Android TV APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fongmi]
+    paths-ignore:
+      - 'website/**'
+      - '**/*.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-tv-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+      - name: Restore signing key
+        env:
+          SIGNING_KEY: ${{ secrets.TV_KEYSTORE_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.TV_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SIGNING_KEY" && test -n "$SIGNING_PASSWORD"
+          printf '%s' "$SIGNING_KEY" | base64 --decode > ci-release.jks
+          chmod 600 ci-release.jks
+          printf 'storeFile=../ci-release.jks\nkeyAlias=codingriver-tv\nstorePassword=%s\n' "$SIGNING_PASSWORD" > local.properties
+          chmod 600 local.properties
+      - name: Download required player libraries
+        env:
+          MPV_AAR_URL: ${{ vars.TV_MPV_AAR_URL }}
+          FFMPEG_AAR_URL: ${{ vars.TV_FFMPEG_AAR_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$MPV_AAR_URL" || -z "$FFMPEG_AAR_URL" ]]; then
+            echo '::error::Upstream omits lib-mpvplayer-release.aar and lib-decoder-ffmpeg-release.aar. Set TV_MPV_AAR_URL and TV_FFMPEG_AAR_URL to trusted compatible AAR downloads.'
+            exit 1
+          fi
+          curl --fail --location --retry 3 --output app/libs/lib-mpvplayer-release.aar "$MPV_AAR_URL"
+          curl --fail --location --retry 3 --output app/libs/lib-decoder-ffmpeg-release.aar "$FFMPEG_AAR_URL"
+          unzip -tq app/libs/lib-mpvplayer-release.aar >/dev/null
+          unzip -tq app/libs/lib-decoder-ffmpeg-release.aar >/dev/null
+      - name: Build TV APKs
+        run: ./gradlew :app:assembleLeanbackRelease :app:exportLeanbackReleaseApks --stacktrace
+      - name: Upload TV APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-tv-apks
+          path: Release/apk/*.apk
+          if-no-files-found: error
+          retention-days: 30
