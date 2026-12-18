@@ -27,10 +27,11 @@ jobs:
           java-version: '21'
       - uses: android-actions/setup-android@v3
         with:
+          cmdline-tools-version: 17093898
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Android SDK
-        run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
       - name: Restore signing key
         env:
           SIGNING_KEY: ${{ secrets.TV_KEYSTORE_BASE64 }}
